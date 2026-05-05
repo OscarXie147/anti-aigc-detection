@@ -1,0 +1,606 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>De-AIGC v3 | Sentence-level Editor</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg: #0a0e1a;
+  --surface: rgba(15, 23, 42, 0.85);
+  --surface2: rgba(30, 41, 59, 0.7);
+  --border: rgba(71, 85, 105, 0.4);
+  --text: #e2e8f0;
+  --muted: #94a3b8;
+  --accent: #06b6d4;
+  --accent2: #8b5cf6;
+  --red: #ef4444;
+  --yellow: #eab308;
+  --green: #22c55e;
+  --radius: 10px;
+}
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+  font-family: 'Inter', sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  min-height: 100vh;
+}
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  background:
+    radial-gradient(circle at 20% 50%, rgba(6,182,212,0.05) 0%, transparent 50%),
+    radial-gradient(circle at 80% 20%, rgba(139,92,246,0.05) 0%, transparent 50%);
+  pointer-events: none;
+}
+
+/* Config Bar */
+.config-bar {
+  position: sticky; top: 0; z-index: 100;
+  backdrop-filter: blur(20px);
+  background: rgba(10,14,26,0.92);
+  border-bottom: 1px solid var(--border);
+  padding: 10px 20px;
+}
+.config-bar h1 {
+  font-size: 15px; font-weight: 700; display: inline;
+  background: linear-gradient(135deg, var(--accent), var(--accent2));
+  -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+}
+.config-bar .sub { font-size: 11px; color: var(--muted); margin-left: 10px; }
+.config-row { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; align-items: center; }
+.config-row select, .config-row input {
+  background: var(--surface); border: 1px solid var(--border);
+  color: var(--text); border-radius: 6px; padding: 7px 10px;
+  font-size: 12px; font-family: inherit; outline: none;
+}
+.config-row select:focus, .config-row input:focus { border-color: var(--accent); }
+.config-row select { width: 130px; }
+.config-row .key { width: 240px; }
+.config-row .mdl { width: 160px; }
+.adv-toggle { font-size: 11px; color: var(--accent); cursor: pointer; padding: 7px; }
+.adv-row { display: none; margin-top: 6px; }
+.adv-row.show { display: flex; }
+.adv-row input { width: 280px; }
+
+/* Main */
+.main { max-width: 1000px; margin: 0 auto; padding: 20px; position: relative; z-index: 1; }
+
+/* Input */
+.input-section textarea {
+  width: 100%; min-height: 160px; background: var(--surface);
+  border: 1px solid var(--border); border-radius: var(--radius);
+  color: var(--text); font-family: inherit; font-size: 13px;
+  line-height: 1.7; padding: 14px; resize: vertical; outline: none;
+}
+.input-section textarea:focus { border-color: var(--accent); }
+.input-section textarea::placeholder { color: var(--muted); }
+.input-meta { display: flex; justify-content: space-between; align-items: center; margin-top: 8px; }
+.word-count { font-size: 11px; color: var(--muted); }
+
+/* Buttons */
+.btn {
+  padding: 9px 18px; border: 1px solid var(--border); border-radius: 7px;
+  font-family: inherit; font-size: 12px; font-weight: 500;
+  cursor: pointer; transition: all 0.2s; background: var(--surface); color: var(--text);
+}
+.btn:hover { background: var(--surface2); }
+.btn.primary {
+  background: linear-gradient(135deg, var(--accent), var(--accent2));
+  border: none; color: white; font-weight: 600;
+}
+.btn.primary:hover { opacity: 0.9; transform: translateY(-1px); box-shadow: 0 4px 16px rgba(6,182,212,0.3); }
+.btn:disabled { opacity: 0.4; cursor: not-allowed; transform: none !important; }
+.btn-row { display: flex; gap: 8px; }
+
+/* Progress */
+.progress { display: none; align-items: center; gap: 8px; margin: 16px 0; font-size: 13px; color: var(--muted); }
+.progress.show { display: flex; }
+.spinner { width: 14px; height: 14px; border: 2px solid var(--border); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.7s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* Error */
+.error { display: none; background: rgba(239,68,68,0.1); border: 1px solid rgba(239,68,68,0.3); border-radius: 7px; padding: 10px 14px; color: var(--red); font-size: 12px; margin: 10px 0; }
+.error.show { display: block; }
+
+/* ── Sentence Editor ── */
+.editor { display: none; margin-top: 16px; }
+.editor.show { display: block; }
+.editor-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+.editor-header span { font-size: 12px; color: var(--muted); }
+.editor-header .batch-btns { display: flex; gap: 6px; }
+.batch-btn { font-size: 11px; padding: 4px 10px; border-radius: 5px; border: 1px solid var(--border); background: transparent; color: var(--muted); cursor: pointer; font-family: 'JetBrains Mono', monospace; }
+.batch-btn:hover { color: var(--text); background: var(--surface2); }
+
+/* Sentence card */
+.s-card {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius); margin-bottom: 8px; overflow: hidden;
+  transition: border-color 0.2s;
+}
+.s-card.active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent), 0 2px 12px rgba(6,182,212,0.15); }
+.s-card.locked { opacity: 0.6; }
+
+.s-header {
+  display: flex; align-items: center; gap: 8px;
+  padding: 8px 12px; font-size: 12px;
+  border-bottom: 1px solid rgba(71,85,105,0.2);
+}
+.s-num { font-family: 'JetBrains Mono', monospace; font-weight: 600; color: var(--muted); min-width: 24px; }
+.s-badge { font-size: 10px; padding: 2px 8px; border-radius: 10px; font-weight: 600; text-transform: uppercase; font-family: 'JetBrains Mono', monospace; }
+.s-badge.locked { background: rgba(239,68,68,0.15); color: var(--red); }
+.s-badge.caution { background: rgba(234,179,8,0.15); color: var(--yellow); }
+.s-badge.free { background: rgba(34,197,94,0.15); color: var(--green); }
+
+.s-versions { padding: 6px; }
+
+.s-ver {
+  display: flex; align-items: flex-start; gap: 8px;
+  padding: 7px 10px; border-radius: 6px; cursor: pointer;
+  transition: background 0.15s; font-size: 13px; line-height: 1.6;
+}
+.s-ver:hover { background: var(--surface2); }
+.s-ver.selected { background: rgba(6,182,212,0.1); }
+.s-ver.sel-light { background: rgba(34,197,94,0.08); }
+.s-ver.sel-heavy { background: rgba(139,92,246,0.1); }
+.s-ver.locked-ver { cursor: default; opacity: 0.7; }
+
+.ver-key {
+  font-family: 'JetBrains Mono', monospace; font-size: 11px;
+  min-width: 20px; height: 20px; display: flex; align-items: center;
+  justify-content: center; border-radius: 4px; flex-shrink: 0;
+  border: 1px solid var(--border); color: var(--muted); margin-top: 2px;
+}
+.s-ver.selected .ver-key, .s-ver.sel-light .ver-key, .s-ver.sel-heavy .ver-key {
+  border-color: var(--accent); color: var(--accent);
+}
+.ver-text { flex: 1; }
+.ver-text .loading { color: var(--muted); font-style: italic; font-size: 12px; }
+
+/* ── Composition Box ── */
+.comp { display: none; margin-top: 20px; }
+.comp.show { display: block; }
+.comp-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+.comp-header span { font-size: 13px; font-weight: 600; }
+.comp-box {
+  width: 100%; min-height: 120px; background: var(--surface);
+  border: 1px solid var(--border); border-radius: var(--radius);
+  color: var(--text); font-family: inherit; font-size: 13px;
+  line-height: 1.8; padding: 14px; white-space: pre-wrap;
+  word-wrap: break-word;
+}
+
+/* Keyboard hints */
+.hints { text-align: center; margin-top: 14px; font-size: 11px; color: var(--muted); }
+.hints kbd {
+  display: inline-block; padding: 1px 6px; background: var(--surface);
+  border: 1px solid var(--border); border-radius: 3px;
+  font-family: 'JetBrains Mono', monospace; font-size: 11px; margin: 0 1px;
+}
+
+.copy-toast {
+  position: fixed; bottom: 30px; left: 50%; transform: translateX(-50%);
+  background: var(--green); color: #000; padding: 8px 20px; border-radius: 8px;
+  font-size: 13px; font-weight: 600; opacity: 0; transition: opacity 0.3s;
+  pointer-events: none; z-index: 200;
+}
+.copy-toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+
+<header class="config-bar">
+  <div><h1>De-AIGC v3</h1><span class="sub">Sentence-level Editor — DeepSeek · Paragraph-aware Rewrite</span></div>
+  <div class="config-row">
+    <input type="password" id="apiKey" class="key" placeholder="DeepSeek API Key" autocomplete="off">
+    <span style="font-size:11px;color:var(--muted);padding:7px 4px;">Scan: deepseek-v4-flash · Rewrite: deepseek-v4-pro</span>
+  </div>
+</header>
+
+<main class="main">
+  <!-- Input -->
+  <section class="input-section">
+    <textarea id="inputText" placeholder="Paste your academic English text here (300-1000 words recommended)..."></textarea>
+    <div class="input-meta">
+      <div class="btn-row">
+        <button class="btn primary" id="btnAnalyze" onclick="doAnalyze()">✨ Analyze & Rewrite</button>
+      </div>
+      <span class="word-count">Words: <span id="wc">0</span></span>
+    </div>
+  </section>
+
+  <div class="progress" id="progress"><div class="spinner"></div><span id="progressText"></span></div>
+  <div class="error" id="error"></div>
+
+  <!-- Sentence Editor -->
+  <section class="editor" id="editor">
+    <div class="editor-header">
+      <span>Select a version for each sentence — <kbd>1</kbd> Original  <kbd>2</kbd> Light  <kbd>3</kbd> Heavy  <kbd>↑↓</kbd> Navigate</span>
+      <div class="batch-btns">
+        <button class="batch-btn" onclick="batchSelect('original')">All ①</button>
+        <button class="batch-btn" onclick="batchSelect('light')">All ②</button>
+        <button class="batch-btn" onclick="batchSelect('heavy')">All ③</button>
+      </div>
+    </div>
+    <div id="sentenceList"></div>
+  </section>
+
+  <!-- Composition -->
+  <section class="comp" id="comp">
+    <div class="comp-header">
+      <span>📝 Composed Text</span>
+      <div style="display:flex;gap:8px">
+        <button class="btn primary" id="btnReview" onclick="doReview()">🔍 Review & Polish</button>
+        <button class="btn" onclick="copyComposed()">📋 Copy</button>
+      </div>
+    </div>
+    <div class="comp-box" id="compBox"></div>
+    <div class="hints">
+      <kbd>1</kbd> Original  <kbd>2</kbd> Light  <kbd>3</kbd> Heavy  <kbd>↑</kbd><kbd>↓</kbd> Navigate  <kbd>Ctrl+C</kbd> Copy when focused
+    </div>
+
+    <!-- Review output -->
+    <div id="reviewSection" style="display:none;margin-top:20px">
+      <div class="comp-header">
+        <span>✨ Reviewed Text <span id="reviewStatus" style="font-size:11px;color:var(--muted);margin-left:8px"></span></span>
+        <button class="btn" onclick="copyReviewed()">📋 Copy</button>
+      </div>
+      <div class="progress" id="reviewProgress" style="margin:8px 0">
+        <div class="spinner"></div><span>Reviewing with thinking model — may take ~30s...</span>
+      </div>
+      <div class="comp-box" id="reviewBox" style="display:none"></div>
+    </div>
+  </section>
+</main>
+
+<div class="copy-toast" id="toast">✓ Copied to clipboard!</div>
+
+<script>
+// ── State ──
+let sentences = [];       // [{id, status, text}]
+let lightRewrites = {};   // id -> text
+let heavyRewrites = {};   // id -> text
+let selections = {};      // id -> 'original' | 'light' | 'heavy'
+let paraBreaks = new Set(); // sentence IDs after which a paragraph break is inserted
+let activeIdx = 0;
+let lightReady = false;
+let heavyReady = false;
+
+const $ = id => document.getElementById(id);
+
+// ── Config persistence ──
+function saveConfig() {
+  localStorage.setItem('deaigc2', JSON.stringify({ apiKey: $('apiKey').value }));
+}
+function loadConfig() {
+  try {
+    const c = JSON.parse(localStorage.getItem('deaigc2') || '{}');
+    if (c.apiKey) $('apiKey').value = c.apiKey;
+  } catch(e) {}
+}
+['apiKey'].forEach(id => {
+  $(id).addEventListener('change', saveConfig);
+  $(id).addEventListener('input', saveConfig);
+});
+$('inputText').addEventListener('input', function() {
+  $('wc').textContent = this.value.trim() ? this.value.trim().split(/\s+/).length : 0;
+});
+
+// ── API Call ──
+async function doAnalyze() {
+  const text = $('inputText').value.trim();
+  const apiKey = $('apiKey').value.trim();
+  if (!apiKey) return showError('Enter your API Key.');
+  if (!text) return showError('Paste some text to analyze.');
+
+  // Reset state
+  sentences = []; lightRewrites = {}; heavyRewrites = {};
+  selections = {}; paraBreaks = new Set(); activeIdx = 0; lightReady = false; heavyReady = false;
+  $('sentenceList').innerHTML = '';
+  $('editor').classList.remove('show');
+  $('comp').classList.remove('show');
+  hideError();
+  $('btnAnalyze').disabled = true;
+  showProgress('Scanning sentences...');
+
+  try {
+    const resp = await fetch('/api/analyze', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ api_key: apiKey, text }),
+    });
+
+    if (!resp.ok) { const e = await resp.json(); throw new Error(e.error || `HTTP ${resp.status}`); }
+
+    const reader = resp.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split('\n');
+      buffer = lines.pop();
+
+      for (const line of lines) {
+        if (!line.startsWith('data: ')) continue;
+        try {
+          const msg = JSON.parse(line.slice(6));
+          handleMessage(msg);
+        } catch(e) {}
+      }
+    }
+    // Process remaining buffer
+    if (buffer.startsWith('data: ')) {
+      try { handleMessage(JSON.parse(buffer.slice(6))); } catch(e) {}
+    }
+
+  } catch(e) {
+    showError(e.message);
+  }
+
+  hideProgress();
+  $('btnAnalyze').disabled = false;
+}
+
+function handleMessage(msg) {
+  if (msg.type === 'progress') {
+    showProgress(msg.message);
+  } else if (msg.type === 'scan') {
+    sentences = msg.data;
+    paraBreaks = new Set(msg.para_breaks || []);
+    sentences.forEach(s => { selections[s.id] = 'original'; });
+    renderSentences();
+    $('editor').classList.add('show');
+    $('comp').classList.add('show');
+    updateComposition();
+    showProgress('Generating rewrites...');
+  } else if (msg.type === 'light') {
+    msg.data.forEach(r => { lightRewrites[r.id] = r.text; });
+    lightReady = true;
+    renderRewrites();
+  } else if (msg.type === 'heavy') {
+    msg.data.forEach(r => { if (!heavyRewrites[r.id]) heavyRewrites[r.id] = r.text; }); // first-wins dedup
+    heavyReady = true;
+    renderRewrites();
+  } else if (msg.type === 'error') {
+    showError(msg.message);
+  } else if (msg.type === 'done') {
+    hideProgress();
+  }
+}
+
+// ── Rendering ──
+function renderSentences() {
+  const list = $('sentenceList');
+  list.innerHTML = '';
+
+  sentences.forEach((s, idx) => {
+    const isLocked = s.status === 'LOCKED';
+    const card = document.createElement('div');
+    card.className = `s-card${idx === activeIdx ? ' active' : ''}${isLocked ? ' locked' : ''}`;
+    card.id = `scard-${s.id}`;
+
+    const statusClass = s.status.toLowerCase();
+    card.innerHTML = `
+      <div class="s-header">
+        <span class="s-num">${s.id}</span>
+        <span class="s-badge ${statusClass}">${s.status}</span>
+      </div>
+      <div class="s-versions">
+        <div class="s-ver ${isLocked ? 'locked-ver selected' : (selections[s.id]==='original' ? 'selected' : '')}"
+             onclick="${isLocked ? '' : `selectVer(${s.id},'original')`}" id="ver-${s.id}-o">
+          <span class="ver-key">${isLocked ? '🔒' : '1'}</span>
+          <span class="ver-text">${escHtml(s.text)}</span>
+        </div>
+        ${isLocked ? '' : `
+        <div class="s-ver ${selections[s.id]==='light' ? 'sel-light' : ''}"
+             onclick="selectVer(${s.id},'light')" id="ver-${s.id}-l">
+          <span class="ver-key">2</span>
+          <span class="ver-text">${lightRewrites[s.id] ? escHtml(lightRewrites[s.id]) : '<span class="loading">Loading light rewrite...</span>'}</span>
+        </div>
+        <div class="s-ver ${selections[s.id]==='heavy' ? 'sel-heavy' : ''}"
+             onclick="selectVer(${s.id},'heavy')" id="ver-${s.id}-h">
+          <span class="ver-key">3</span>
+          <span class="ver-text">${heavyRewrites[s.id] ? escHtml(heavyRewrites[s.id]) : '<span class="loading">Loading heavy rewrite...</span>'}</span>
+        </div>`}
+      </div>
+    `;
+    list.appendChild(card);
+  });
+}
+
+function renderRewrites() {
+  // Update rewrite text in existing cards without full re-render
+  sentences.forEach(s => {
+    if (s.status === 'LOCKED') return;
+
+    const lightEl = document.querySelector(`#ver-${s.id}-l .ver-text`);
+    const heavyEl = document.querySelector(`#ver-${s.id}-h .ver-text`);
+
+    if (lightEl && lightRewrites[s.id]) {
+      lightEl.innerHTML = escHtml(lightRewrites[s.id]);
+    }
+    if (heavyEl && heavyRewrites[s.id]) {
+      heavyEl.innerHTML = escHtml(heavyRewrites[s.id]);
+    }
+  });
+}
+
+function selectVer(id, version) {
+  const s = sentences.find(s => s.id === id);
+  if (!s || s.status === 'LOCKED') return;
+
+  // Check if rewrite is ready
+  if (version === 'light' && !lightRewrites[id]) return;
+  if (version === 'heavy' && !heavyRewrites[id]) return;
+
+  selections[id] = version;
+
+  // Update visual selection
+  const card = $(`scard-${id}`);
+  card.querySelectorAll('.s-ver').forEach(el => {
+    el.classList.remove('selected', 'sel-light', 'sel-heavy');
+  });
+  const verEl = $(`ver-${id}-${version[0]}`);
+  if (verEl) {
+    verEl.classList.add(version === 'original' ? 'selected' : version === 'light' ? 'sel-light' : 'sel-heavy');
+  }
+
+  updateComposition();
+
+  // Auto-advance to next non-locked sentence
+  const currentIdx = sentences.findIndex(s => s.id === id);
+  advanceFrom(currentIdx);
+}
+
+function advanceFrom(fromIdx) {
+  for (let i = fromIdx + 1; i < sentences.length; i++) {
+    if (sentences[i].status !== 'LOCKED') {
+      setActive(i);
+      return;
+    }
+  }
+  // If no more non-locked, stay
+}
+
+function setActive(idx) {
+  if (idx < 0 || idx >= sentences.length) return;
+  // Remove old active
+  const oldCard = document.querySelector('.s-card.active');
+  if (oldCard) oldCard.classList.remove('active');
+  // Set new
+  activeIdx = idx;
+  const newCard = $(`scard-${sentences[idx].id}`);
+  if (newCard) {
+    newCard.classList.add('active');
+    newCard.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+}
+
+function updateComposition() {
+  const parts = [];
+  sentences.forEach((s, i) => {
+    const sel = selections[s.id] || 'original';
+    let txt;
+    if (sel === 'light' && lightRewrites[s.id]) txt = lightRewrites[s.id];
+    else if (sel === 'heavy' && heavyRewrites[s.id]) txt = heavyRewrites[s.id];
+    else txt = s.text;
+    if (i > 0 && paraBreaks.has(sentences[i - 1].id)) {
+      parts.push('\n\n' + txt);
+    } else if (i > 0) {
+      parts.push(' ' + txt);
+    } else {
+      parts.push(txt);
+    }
+  });
+  $('compBox').textContent = parts.join('');
+}
+
+function batchSelect(version) {
+  sentences.forEach(s => {
+    if (s.status === 'LOCKED') return;
+    if (version === 'light' && !lightRewrites[s.id]) return;
+    if (version === 'heavy' && !heavyRewrites[s.id]) return;
+    selections[s.id] = version;
+  });
+  renderSentences();
+  updateComposition();
+  setActive(activeIdx);
+}
+
+function copyComposed() {
+  copyToClipboard($('compBox').textContent);
+}
+
+function copyReviewed() {
+  copyToClipboard($('reviewBox').textContent);
+}
+
+function copyToClipboard(text) {
+  navigator.clipboard.writeText(text).then(() => {
+    const toast = $('toast');
+    toast.classList.add('show');
+    setTimeout(() => toast.classList.remove('show'), 1500);
+  });
+}
+
+async function doReview() {
+  const composed  = $('compBox').textContent.trim();
+  const original  = $('inputText').value.trim();
+  const apiKey    = $('apiKey').value.trim();
+  if (!composed)  return showError('Compose text first before reviewing.');
+  if (!apiKey)    return showError('Enter your API Key.');
+
+  $('reviewSection').style.display = 'block';
+  $('reviewProgress').classList.add('show');
+  $('reviewBox').style.display = 'none';
+  $('reviewStatus').textContent = '';
+  $('btnReview').disabled = true;
+
+  try {
+    const resp = await fetch('/api/review', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ api_key: apiKey, original, composed }),
+    });
+    const data = await resp.json();
+    if (data.error) throw new Error(data.error);
+    $('reviewBox').textContent = data.text;
+    $('reviewBox').style.display = 'block';
+    $('reviewStatus').textContent = '✓ Done';
+  } catch(e) {
+    showError('Review failed: ' + e.message);
+    $('reviewStatus').textContent = '✗ Failed';
+  }
+
+  $('reviewProgress').classList.remove('show');
+  $('btnReview').disabled = false;
+}
+
+// ── Keyboard ──
+document.addEventListener('keydown', function(e) {
+  if (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT') return;
+  if (!sentences.length) return;
+
+  const s = sentences[activeIdx];
+
+  if (e.key === '1' && s && s.status !== 'LOCKED') {
+    e.preventDefault();
+    selectVer(s.id, 'original');
+  } else if (e.key === '2' && s && s.status !== 'LOCKED') {
+    e.preventDefault();
+    selectVer(s.id, 'light');
+  } else if (e.key === '3' && s && s.status !== 'LOCKED') {
+    e.preventDefault();
+    selectVer(s.id, 'heavy');
+  } else if (e.key === 'ArrowDown' || e.key === 'j') {
+    e.preventDefault();
+    if (activeIdx < sentences.length - 1) setActive(activeIdx + 1);
+  } else if (e.key === 'ArrowUp' || e.key === 'k') {
+    e.preventDefault();
+    if (activeIdx > 0) setActive(activeIdx - 1);
+  }
+});
+
+// ── Helpers ──
+function escHtml(str) {
+  const div = document.createElement('div');
+  div.textContent = str;
+  return div.innerHTML;
+}
+function showProgress(msg) { $('progress').classList.add('show'); $('progressText').textContent = msg; }
+function hideProgress() { $('progress').classList.remove('show'); }
+function showError(msg) { $('error').textContent = msg; $('error').classList.add('show'); }
+function hideError() { $('error').classList.remove('show'); }
+
+// Init
+loadConfig();
+</script>
+</body>
+</html>

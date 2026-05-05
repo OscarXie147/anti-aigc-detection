@@ -1,0 +1,7 @@
+scratchpad_*.md
+heavy_rewrite_diagnosis.md
+Deepseek Thinking.txt
+*.pdf
+__pycache__/
+*.pyc
+.env
